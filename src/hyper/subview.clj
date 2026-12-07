@@ -516,7 +516,9 @@
             ;; check, firing two partials — that is deliberate: a redundant partial
             ;; is idempotent, whereas dropping the check would reopen a lost-update
             ;; race for a fetch that landed before the watch was attached.
-            (when (and dep-vals (not= dep-vals (mapv deref deps)))
+            (when (and dep-vals
+                       (not= dep-vals (binding [context/*state-overlay* nil]
+                                        (mapv deref deps))))
               (if (= on-change :full) (trigger-render!) (trigger-partial! sid)))))))))
 
 (defn wire-subviews!

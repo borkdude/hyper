@@ -303,6 +303,32 @@
         (is (some #{"async_T_search"} @partials))
         (finally (cleanup!))))))
 
+(deftest async-dep-written-during-first-wiring-render-triggers-partial
+  (testing "a write to an unwired h/async dep during a full render enqueues a partial"
+    (let [renders (atom 0)
+          write!  (atom (fn []))
+          {:keys [app* tab-id fulls partials rerender! cleanup!]}
+          (setup-tab
+            (fn [_]
+              (let [q* (h/tab-cursor :q "init")]
+                (when (= 2 (swap! renders inc))
+                  @(future (@write!)))
+                [:div
+                 (h/async {:key :search} [q*]
+                          (str "res:" @q*)
+                          {:keys [status result]}
+                          [:span (name status) ":" result])])))]
+      (try
+        (Thread/sleep 50)
+        (subview/teardown-subview-watches! app* tab-id "async_T_search")
+        (reset! write! #(swap! app* assoc-in [:tabs tab-id :data :q] "next"))
+        (reset! fulls 0)
+        (reset! partials [])
+        (rerender!)
+        (is (= 0 @fulls))
+        (is (some #{"async_T_search"} @partials))
+        (finally (cleanup!))))))
+
 (deftest unread-cursor-write-triggers-zero-full-renders
   (testing "writing a cursor that nothing in the rendered page deref'd triggers no full render"
     (let [{:keys [app* tab-id fulls cleanup!]}
