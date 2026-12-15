@@ -367,6 +367,45 @@
           (swap! cursor + 10)
           (is (= 11 @cursor)))))))
 
+(deftest test-action-with-let
+  (let [app-state* (atom (state/init-state))
+        session-id "test-session-let"
+        tab-id     "test_tab_let"]
+    (state/get-or-create-tab! app-state* session-id tab-id)
+    (binding [context/*request*          {:hyper/session-id session-id
+                                          :hyper/tab-id     tab-id
+                                          :hyper/app-state  app-state*}
+              context/*rendered-actions* (atom {})]
+      (let [attr        "col"
+            #_{:clj-kondo/ignore [:unused-binding]}
+            col         "render-value"
+            action-expr (str (hy/action {:let [t   (.-target evt)
+                                               col (aget (.-dataset t) attr)
+                                               k   $key]}
+                               (reset! (hy/tab-cursor :hit) [col k])))
+            action-id   (second (re-find #"@hyperAction\('([^']+)'" action-expr))]
+        (testing ":let compiles into one client param"
+          (is (.contains action-expr "hyperLet:"))
+          (is (.contains action-expr "['col']"))
+          (is (.contains action-expr "evt.key")))
+        (testing ":let sends only the names the body uses"
+          (is (.contains action-expr "\"col\":"))
+          (is (.contains action-expr "\"k\":"))
+          (is (not (.contains action-expr "\"t\":"))))
+        (testing "a :let name shadows a render local"
+          (is (not (.contains action-expr "render-value"))))
+        (testing "the body reads :let names from the client params"
+          ((get-in @context/*rendered-actions* [action-id :fn]) {:hyperLet {:col "b" :k "Enter"}})
+          (is (= ["b" "Enter"] (get-in @app-state* [:tabs tab-id :data :hit]))))))))
+
+(deftest test-action-let-errors
+  (is (= "action :let requires a vector with an even number of forms."
+         (ex-message (ex-cause (try (macroexpand '(hyper.core/action {:let [a]} a))
+                                    (catch Exception e e))))))
+  (is (= "action :let binds simple symbols only."
+         (ex-message (ex-cause (try (macroexpand '(hyper.core/action {:let [{:keys [a]} evt]} a))
+                                    (catch Exception e e)))))))
+
 (deftest test-action-with-client-params
   (testing "$value client param generates an @hyperAction expression with client params"
     (let [app-state* (atom (state/init-state))

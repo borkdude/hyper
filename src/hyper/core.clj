@@ -771,6 +771,29 @@
                    (assoc m sym (client-params/definition sym)))
                  {}))))
 
+(def ^:private let-param-key "hyperLet")
+
+(defn- let-params
+  "Returns the client param definition for an action's :let bindings, or nil if
+   bindings is empty.
+   bindings is the :let vector, body the action body and env the macro &env.
+   Only the bound names that body uses are sent to the server."
+  [bindings body env]
+  (when (seq bindings)
+    (when-not (and (vector? bindings) (even? (count bindings)))
+      (throw (ex-info "action :let requires a vector with an even number of forms."
+                      {:let bindings})))
+    (let [names (take-nth 2 bindings)
+          _     (when-let [bad (seq (remove simple-symbol? names))]
+                  (throw (ex-info "action :let binds simple symbols only."
+                                  {:let bindings :invalid (vec bad)})))
+          body-syms (set (filter symbol? (tree-seq coll? seq body)))
+          sent      (filter body-syms (distinct names))
+          form      (list 'let bindings
+                          (into {} (map (fn [sym] [(keyword sym) sym])) sent))]
+      {:names sent
+       :js    (hyper.expr/expr-code [form] (apply disj (set (keys env)) names))})))
+
 (defmacro ^{:hyper/datastar-expr true} action
   "Create a server action expression for use in Datastar event attributes.
    Returns a Datastar expression that can be bound to any event.
@@ -818,6 +841,13 @@
                                 (delete! (:id node)))}
       \"Delete\"]
 
+     ;; :let binds values computed in the browser when the event fires.
+     ;; Later bindings can use earlier ones. Bindings the body uses are sent.
+     [:div {:data-on:contextmenu__prevent
+            (action {:let [cell (.closest evt.target \"[data-col]\")
+                           col  (.. cell -dataset -col)]}
+              (open-menu! col))}]
+
      ;; Checkbox
      [:input {:type \"checkbox\"
               :data-on:change (action (reset! (tab-cursor :dark?) $checked))}]
@@ -832,7 +862,7 @@
   [& args]
   (let [[maybe-opts & body] args
         opts-map?           (and (map? maybe-opts)
-                                 (some #{:when :as :upload :key} (keys maybe-opts)))
+                                 (some #{:when :as :upload :key :let} (keys maybe-opts)))
         [js as-name upload-ref-form key-form body]
         (if opts-map?
           (let [guard (:when maybe-opts)
@@ -846,6 +876,7 @@
           [nil nil nil nil args])
         _                   (when (and opts-map? (contains? maybe-opts :when))
                               (actions/warn-deprecated-when!))
+        let-def             (when opts-map? (let-params (:let maybe-opts) body &env))
         used-params         (find-client-params body)
         param-syms          (keys used-params)
         ;; Multipart params ($form/$files) switch the action to a file-upload
@@ -859,6 +890,9 @@
         _                   (when (and (seq multipart-syms) (seq other-syms))
                               (throw (ex-info "Multipart upload params ($form/$files) cannot be combined with other client params."
                                               {:multipart (vec multipart-syms) :others (vec other-syms)})))
+        _                   (when (and let-def (seq multipart-syms))
+                              (throw (ex-info "Multipart upload params ($form/$files) cannot be combined with :let."
+                                              {:multipart (vec multipart-syms)})))
         _                   (when (and upload-ref-form (empty? multipart-syms))
                               (throw (ex-info "action :upload requires a $form or $files param in the body."
                                               {:upload upload-ref-form})))
@@ -872,7 +906,8 @@
                                       (let [~@(mapcat (fn [sym]
                                                         (let [k (keyword (:key (client-params/client-param sym)))]
                                                           [sym (list `get cp-sym k)]))
-                                                      param-syms)]
+                                                      param-syms)
+                                            {:keys [~@(:names let-def)]} (get ~cp-sym ~(keyword let-param-key))]
                                         (binding [context/*request* (assoc (context/context-request app-state*# tab-id# session-id#)
                                                                            :hyper/router router#)]
                                           ~@body)))
@@ -888,7 +923,12 @@
            _#                       (actions/register-action! app-state*# session-id# tab-id# action-fn# action-id# opts#)
            action-data#             (actions/action-entry session-id# tab-id# action-fn# opts#)
            base-path#               (get @app-state*# :base-path "")]
-       (uploads/build-expr action-id# '~used-params (actions/sanitize-guard ~js) base-path# upload-ref# action-data#))))
+       (uploads/build-expr action-id#
+                           ~(if let-def
+                              `(assoc '~used-params '~(symbol let-param-key)
+                                      {:key ~let-param-key :js (str ~(:js let-def))})
+                              `'~used-params)
+                           (actions/sanitize-guard ~js) base-path# upload-ref# action-data#))))
 
 ;; ---------------------------------------------------------------------------
 ;; Client-side expressions and components (re-exports)

@@ -313,6 +313,25 @@
 ;; The macro
 ;; ---------------------------------------------------------------------------
 
+(defn expr-code
+  "Returns the code that `->expr` expands to.
+   forms are the forms to compile.
+   env-locals is the set of symbols to splice as Clojure values."
+  [forms env-locals]
+  (let [pairs*     (atom [])
+        compiled   (compile-form* (infer-boundary (cons 'do forms) env-locals pairs*))
+        template   (:js compiled)
+        names      (:used-core-vars compiled)
+        pairs      @pairs*
+        js         (if (empty? pairs)
+                     template
+                     `(substitute ~template
+                                  [~@(map (fn [[ph expr mode]] [ph expr mode]) pairs)]))]
+    `(datastar/raw-expr
+       ~(if (seq names)
+          `(use-core-vars! ~(set names) ~js)
+          js))))
+
 (defmacro ->expr
   "Compile Clojure forms into a Datastar expression, a `hyper.datastar/RawExpr`.
 
@@ -332,17 +351,4 @@
    Compilation happens at macro-expansion; spliced values interpolate at
    runtime.  See the hyper.expr namespace docs for boundary rules."
   [& forms]
-  (let [env-locals (set (keys &env))
-        pairs*     (atom [])
-        compiled   (compile-form* (infer-boundary (cons 'do forms) env-locals pairs*))
-        template   (:js compiled)
-        names      (:used-core-vars compiled)
-        pairs      @pairs*
-        js         (if (empty? pairs)
-                     template
-                     `(substitute ~template
-                                  [~@(map (fn [[ph expr mode]] [ph expr mode]) pairs)]))]
-    `(datastar/raw-expr
-       ~(if (seq names)
-          `(use-core-vars! ~(set names) ~js)
-          js))))
+  (expr-code forms (set (keys &env))))
