@@ -27,6 +27,10 @@
   hyper.core/expr
   {:linters {:unresolved-symbol    {:level :off}
              :unresolved-namespace {:level :off}
+             :type-mismatch        {:level :off}}}
+  hyper.core/client
+  {:linters {:unresolved-symbol    {:level :off}
+             :unresolved-namespace {:level :off}
              :type-mismatch        {:level :off}}}}
 
  :linters

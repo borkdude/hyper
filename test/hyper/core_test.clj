@@ -367,6 +367,32 @@
           (swap! cursor + 10)
           (is (= 11 @cursor)))))))
 
+(deftest test-action-with-client-forms
+  (let [app-state* (atom (state/init-state))
+        session-id "test-session-client"
+        tab-id     "test_tab_client"]
+    (state/get-or-create-tab! app-state* session-id tab-id)
+    (binding [context/*request*          {:hyper/session-id session-id
+                                          :hyper/tab-id     tab-id
+                                          :hyper/app-state  app-state*}
+              context/*rendered-actions* (atom {})]
+      (let [attr        "col"
+            action-expr (str (hy/action (reset! (hy/tab-cursor :hit)
+                                                [(hy/client (aget (.. evt -target -dataset) attr))
+                                                 (hy/client $key)])))
+            action-id   (second (re-find #"@hyperAction\('([^']+)'" action-expr))]
+        (testing "each client form compiles into the client params"
+          (is (.contains action-expr "client0:evt.target.dataset['col']"))
+          (is (.contains action-expr "client1:evt.key")))
+        (testing "each client form reads its value from the client params"
+          ((get-in @context/*rendered-actions* [action-id :fn]) {:client0 "b" :client1 "Enter"})
+          (is (= ["b" "Enter"] (get-in @app-state* [:tabs tab-id :data :hit]))))))))
+
+(deftest test-client-outside-action
+  (is (= "client is only valid inside an action body."
+         (ex-message (ex-cause (try (macroexpand '(hyper.core/client 1))
+                                    (catch Exception e e)))))))
+
 (deftest test-action-with-client-params
   (testing "$value client param generates an @hyperAction expression with client params"
     (let [app-state* (atom (state/init-state))

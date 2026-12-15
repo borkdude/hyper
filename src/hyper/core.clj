@@ -8,6 +8,7 @@
    - watch! for observing external state sources
    - create-handler for building ring handlers"
   (:require [clojure.string :as str]
+            [clojure.walk :as walk]
             [hyper.actions :as actions]
             [hyper.client-params :as client-params]
             [hyper.component :as component]
@@ -771,6 +772,40 @@
                    (assoc m sym (client-params/definition sym)))
                  {}))))
 
+(defmacro client
+  "Marks a browser expression in an `action` body.
+   The browser evaluates form when the event fires and sends the result with
+   the action.
+   On the server the form is replaced by that value.
+   Compiles form like `expr`.
+   Datastar binds evt and el.
+
+     [:div {:data-on:contextmenu__prevent
+            (action (open-menu! (client (.. evt -target -dataset -col))))}]"
+  [_form]
+  (throw (ex-info "client is only valid inside an action body." {})))
+
+(defn- client-form?
+  [env x]
+  (and (seq? x)
+       (symbol? (first x))
+       (= #'client (ns-resolve *ns* env (first x)))))
+
+(defn- extract-client-forms
+  "Returns [body forms].
+   body has each `client` form replaced by a fresh symbol.
+   forms is a vector of [symbol form] pairs."
+  [env body]
+  (let [found (atom [])
+        body  (walk/prewalk (fn [x]
+                              (if (client-form? env x)
+                                (let [sym (gensym "client")]
+                                  (swap! found conj [sym (second x)])
+                                  sym)
+                                x))
+                            body)]
+    [body @found]))
+
 (defmacro ^{:hyper/datastar-expr true} action
   "Create a server action expression for use in Datastar event attributes.
    Returns a Datastar expression that can be bound to any event.
@@ -844,6 +879,8 @@
                         (some? guard)   guard)]
             [js (:as maybe-opts) (:upload maybe-opts) (:key maybe-opts) body])
           [nil nil nil nil args])
+        [body client-forms] (extract-client-forms &env body)
+        client-keys         (into {} (map-indexed (fn [i [sym _]] [sym (str "client" i)]) client-forms))
         _                   (when (and opts-map? (contains? maybe-opts :when))
                               (actions/warn-deprecated-when!))
         used-params         (find-client-params body)
@@ -859,6 +896,9 @@
         _                   (when (and (seq multipart-syms) (seq other-syms))
                               (throw (ex-info "Multipart upload params ($form/$files) cannot be combined with other client params."
                                               {:multipart (vec multipart-syms) :others (vec other-syms)})))
+        _                   (when (and (seq multipart-syms) (seq client-forms))
+                              (throw (ex-info "Multipart upload params ($form/$files) cannot be combined with client forms."
+                                              {:multipart (vec multipart-syms)})))
         _                   (when (and upload-ref-form (empty? multipart-syms))
                               (throw (ex-info "action :upload requires a $form or $files param in the body."
                                               {:upload upload-ref-form})))
@@ -872,7 +912,10 @@
                                       (let [~@(mapcat (fn [sym]
                                                         (let [k (keyword (:key (client-params/client-param sym)))]
                                                           [sym (list `get cp-sym k)]))
-                                                      param-syms)]
+                                                      param-syms)
+                                            ~@(mapcat (fn [[sym k]]
+                                                        [sym (list `get cp-sym (keyword k))])
+                                                      client-keys)]
                                         (binding [context/*request* (assoc (context/context-request app-state*# tab-id# session-id#)
                                                                            :hyper/router router#)]
                                           ~@body)))
@@ -888,7 +931,15 @@
            _#                       (actions/register-action! app-state*# session-id# tab-id# action-fn# action-id# opts#)
            action-data#             (actions/action-entry session-id# tab-id# action-fn# opts#)
            base-path#               (get @app-state*# :base-path "")]
-       (uploads/build-expr action-id# '~used-params (actions/sanitize-guard ~js) base-path# upload-ref# action-data#))))
+       (uploads/build-expr action-id#
+                           (merge '~used-params
+                                  ~(into {}
+                                         (map (fn [[sym form]]
+                                                [(list 'quote sym)
+                                                 {:key (client-keys sym)
+                                                  :js  `(str (expr ~form))}]))
+                                         client-forms))
+                           (actions/sanitize-guard ~js) base-path# upload-ref# action-data#))))
 
 ;; ---------------------------------------------------------------------------
 ;; Client-side expressions and components (re-exports)
