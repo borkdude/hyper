@@ -31,6 +31,7 @@
             [hyper.lifecycle :as lifecycle]
             [hyper.render.error :as render.error]
             [hyper.routes :as routes]
+            [hyper.signal :as signal]
             [hyper.state :as state]
             [hyper.subview :as subview]
             [reitit.core :as reitit]))
@@ -266,10 +267,11 @@
 
 (defn- nest-signals
   "Signal values keyed by signal path (`:draft`, `[:user :name]`) as the
-   nested map an action reads them from."
+   nested map an action reads them from, with each path as h/signal stores it."
   [signals]
   (reduce-kv (fn [m path v]
-               (assoc-in m (if (keyword? path) [path] (vec path)) v))
+               (let [path (signal/canonical-signal-path path)]
+                 (assoc-in m (if (keyword? path) [path] path) v)))
              {}
              signals))
 

@@ -187,6 +187,8 @@
   `:r-0`, is stored under the key the client's value arrives at. Before, the
   server kept the default under `:r0` beside the client's value under `:r-0`,
   both sent as `r0`, so a patch could reset what was typed to the default.
+  The action in `hyper.test/test-action` reads a value given in `:signals`
+  under either key, `:r0` or `:r-0`.
 
 - Server restarts - A page whose event stream ends, as when its server stops
   or restarts or a proxy closes the stream, reconnects on its own a second

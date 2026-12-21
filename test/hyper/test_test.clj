@@ -327,6 +327,20 @@
       (let [after (ht/test-action (ht/test-page page) "search" {:value "clojure"})]
         (is (= ["clojure" ""] (get-in after [:cursors :tab :query])))))))
 
+(deftest test-action-with-digit-signal-keys
+  (let [page (fn [_req]
+               (let [name* (h/signal [:rows :r0 :name] "")]
+                 [:button {:data-on:click (h/action {:as "send"}
+                                                    (reset! (h/tab-cursor :sent) @name*))}
+                  "Send"]))]
+    (testing "a signal declared at :r0 reads the value given at :r0"
+      (let [after (ht/test-action (ht/test-page page) "send" {:signals {[:rows :r0 :name] "Al"}})]
+        (is (= "Al" (get-in after [:cursors :tab :sent])))))
+
+    (testing "a signal declared at :r0 reads the value given at :r-0"
+      (let [after (ht/test-action (ht/test-page page) "send" {:signals {[:rows :r-0 :name] "Al"}})]
+        (is (= "Al" (get-in after [:cursors :tab :sent])))))))
+
 (deftest test-action-modifies-global-cursors
   (testing "action can modify global state"
     (let [result (ht/test-page
