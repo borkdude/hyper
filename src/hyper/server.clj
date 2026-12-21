@@ -8,7 +8,7 @@
             [dev.onionpancakes.chassis.core :as c]
             [hyper.actions :as actions]
             [hyper.brotli :as br]
-            [hyper.client-fn :as client-fn]
+            [hyper.client :as client]
             [hyper.component :as component]
             [hyper.component.bundle :as component.bundle]
             [hyper.context :as context]
@@ -161,7 +161,7 @@
   []
   (-> (set @expr/core-vars*)
       (into (component.bundle/core-vars))
-      (into (client-fn/core-vars))))
+      (into (client/core-vars))))
 
 (defn- squint-core-version
   "Returns a version string for the squint core that /hyper/squint-core.js serves.
@@ -1720,7 +1720,7 @@ action({
                                                                    (c/raw (str "import * as sc from '" (or squint-core-url (str base-path "/hyper/squint-core.js?v=" core-version)) "';\n"
                                                                                "window.hyper_sc = sc;"
                                                                                (when tree-shake? (str "\nwindow.hyper_squint_version = '" core-version "';"))))]
-                                                                  (when-let [js (client-fn/script)]
+                                                                  (when-let [js (client/script)]
                                                                     [:script {:type "module"} (c/raw js)])
                                                                   [:script {:type "module" :src datastar-url}]
                                                                   (action-script datastar-url tab-id base-path action-seq)

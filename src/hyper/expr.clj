@@ -51,6 +51,7 @@
   (:require [clojure.string :as str]
             [clojure.walk :as walk]
             [hyper.actions :as actions]
+            [hyper.client :as client]
             [hyper.client-params :as client-params]
             [hyper.datastar :as datastar]
             [hyper.signal :as signal]
@@ -249,15 +250,6 @@
        (when-let [v (try (resolve sym) (catch Exception _ nil))]
          (boolean (:hyper/datastar-expr (meta v))))))
 
-(defn- client-fn-ref
-  "Returns js/hyper_fns.<name> if sym resolves to a Var marked
-   :hyper/client-fn, or nil otherwise."
-  [sym]
-  (when (symbol? sym)
-    (when-let [v (try (resolve sym) (catch Exception _ nil))]
-      (when-let [js-name (:hyper/client-fn (meta v))]
-        (symbol "js" (str "hyper_fns." js-name))))))
-
 (defn- form-symbols
   "Returns the distinct simple symbols in form."
   [form]
@@ -350,8 +342,8 @@
                 (list 'expr/action-locals ph (form-symbols body) (form-symbols opts)))
 
               ;; a call of a client function -> hyper_fns.<name>(...)
-              (and (seq? node) (not (clj? (first node))) (client-fn-ref (first node)))
-              (cons (client-fn-ref (first node)) (map xf (rest node)))
+              (and (seq? node) (not (clj? (first node))) (client/ref-symbol (first node)))
+              (cons (client/ref-symbol (first node)) (map xf (rest node)))
 
               ;; calls: keep the head symbol (or @action head) client-side,
               ;; transform arguments
@@ -367,6 +359,10 @@
               (vector? node) (mapv xf node)
               (map? node)    (into {} (map (fn [[k v]] [(xf k) (xf v)])) node)
               (set? node)    (into #{} (map xf) node)
+
+              ;; a client definition as a value -> hyper_fns.<name>
+              (and (symbol? node) (not (clj? node)) (client/ref-symbol node))
+              (client/ref-symbol node)
 
               :else node))]
     (xf form)))

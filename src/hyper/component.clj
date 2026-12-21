@@ -30,6 +30,7 @@
             [clojure.core.memoize :as memo]
             [clojure.string :as str]
             [clojure.walk :as walk]
+            [hyper.client :as client]
             [hyper.component.hiccup :as hiccup]
             [hyper.context :as context]
             [hyper.datastar :as datastar]
@@ -476,6 +477,7 @@
                                         [{} body])
         requires                      (parse-requires (:require opts))
         [binding-vec & segments]      body
+        segments                      (client/rewrite-refs #{} segments)
         _                             (assert (vector? binding-vec)
                                               (str "defc " cname ": expected attribute binding vector, got "
                                                    (pr-str binding-vec)))

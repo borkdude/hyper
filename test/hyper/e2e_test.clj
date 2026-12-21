@@ -377,11 +377,21 @@
                                 (h/action (reset! sent* (str scope ":" q))))))}]
      [:span#sent @sent*]]))
 
-(h/defn-client e2e-double [n]
-  (* 2 n))
+(h/client
+  (def e2e-factor 2)
 
-(h/defn-client e2e-col-of [evt]
-  (.getAttribute (.-target evt) "data-col"))
+  (defn e2e-double [n]
+    (* e2e-factor n))
+
+  (defn e2e-col-of [evt]
+    (.getAttribute (.-target evt) "data-col"))
+
+  (defn e2e-col? [evt]
+    (some? (e2e-col-of evt))))
+
+(h/defc e2e-doubled
+  [{:keys [n]}]
+  (render [:span {:id "doubled"} (str (e2e-double n))]))
 
 (defn- client-fn-get [_]
   (let [inited*  (h/tab-cursor :client-fn-inited "no")
@@ -391,9 +401,12 @@
      [:div#init {:data-init (h/expr (let [n (e2e-double 21)]
                                       (h/action (reset! inited* (str n)))))}]
      [:button#col {:data-col "b"
-                   :data-on:click (h/expr (let [col (e2e-col-of evt)]
-                                            (h/action (reset! clicked* col))))}
+                   :data-on:click (h/expr (when (e2e-col? evt)
+                                            (let [col    (e2e-col-of evt)
+                                                  factor e2e-factor]
+                                              (h/action (reset! clicked* (str col factor))))))}
       "col"]
+     (e2e-doubled {:n 4})
      [:span#inited @inited*]
      [:span#clicked @clicked*]]))
 
@@ -2074,9 +2087,11 @@
         (wait-for-sse)
         (testing "data-init calls a client function on page load"
           (is (wait-for-text "#inited" "42")))
-        (testing "a click sends the client function result as a browser local"
+        (testing "a click sends a client function result and a client value as browser locals"
           (w/click "#col")
-          (is (wait-for-text "#clicked" "b")))
+          (is (wait-for-text "#clicked" "b2")))
+        (testing "a component calls a client function"
+          (is (= "8" (.evaluate page "document.querySelector('e2e-doubled').shadowRoot.querySelector('#doubled').textContent"))))
         (is (empty? @errors) (str "console errors: " @errors)))
       (finally
         (close-browser! browser-info)))))

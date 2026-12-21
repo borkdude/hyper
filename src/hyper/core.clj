@@ -9,7 +9,7 @@
    - create-handler for building ring handlers"
   (:require [clojure.string :as str]
             [hyper.actions :as actions]
-            [hyper.client-fn :as client-fn]
+            [hyper.client :as client]
             [hyper.client-params :as client-params]
             [hyper.component :as component]
             [hyper.context :as context :refer [*request* *action-idx*]]
@@ -970,27 +970,33 @@
   [& args]
   `(component/defc ~@args))
 
-(defmacro defn-client
-  "Define a client function: a Squint function that the page defines in the
-   browser, for expressions to call.
+(defmacro client
+  "Define shared client code: Squint forms that the page runs in the
+   browser.  Expressions and components can use each def and defn in it.
 
-     (defn-client cell-at [evt]
-       (some-> (.closest (.-target evt) \"[data-col]\") .-dataset .-col))
+     (client
+       (def row-height 28)
 
-     [:div {:data-on:click (expr (let [col (cell-at evt)]
-                                   (action (open-column! col))))}]
+       (defn col-row [evt]
+         (.closest (.-target evt) \"[data-col-row]\"))
 
-   The body compiles with Squint at macro-expansion time.  The Var throws
-   if called on the JVM."
-  [name & fn-tail]
-  (let [[doc fn-tail] (if (string? (first fn-tail)) [(first fn-tail) (rest fn-tail)] [nil fn-tail])
-        js-name       (client-fn/js-name (symbol (str *ns*) (str name)))
-        {:keys [js used-core-vars]} (client-fn/compile-fn (list* 'fn name fn-tail))]
-    `(do (client-fn/register! ~js-name ~js '~used-core-vars)
-         (def ~(vary-meta name assoc :hyper/client-fn js-name :doc doc)
-           (fn [& _#]
-             (throw (ex-info ~(str name " is a client function. Call it in an expression.")
-                             {:client-fn '~name})))))))
+       (defn col-key [evt]
+         (some-> (col-row evt) (.getAttribute \"data-col-key\"))))
+
+     [:div {:data-on:click (expr (let [k (col-key evt)]
+                                   (action (select! k))))}]
+
+   The forms compile with Squint at macro-expansion time.  Top-level effects
+   run on each page load.  Each defined Var throws if called on the JVM."
+  [& forms]
+  (let [ns-str (str *ns*)
+        names  (client/defined-names forms)
+        {:keys [js used-core-vars]} (client/compile-block ns-str names forms)]
+    `(do (client/register! ~ns-str '~names ~js '~used-core-vars)
+         ~@(for [n names]
+             `(def ~(vary-meta n assoc :hyper/client (client/js-name (symbol ns-str (str n))))
+                (client/stub '~n)))
+         nil)))
 
 (defn navigate
   "Create a navigation link using reitit named routes.
