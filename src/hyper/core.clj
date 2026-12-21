@@ -9,6 +9,7 @@
    - create-handler for building ring handlers"
   (:require [clojure.string :as str]
             [hyper.actions :as actions]
+            [hyper.client-fn :as client-fn]
             [hyper.client-params :as client-params]
             [hyper.component :as component]
             [hyper.context :as context :refer [*request* *action-idx*]]
@@ -968,6 +969,28 @@
    :style.cljfmt/indent [[:block 1] [:inner 1]]}
   [& args]
   `(component/defc ~@args))
+
+(defmacro defn-client
+  "Define a client function: a Squint function that the page defines in the
+   browser, for expressions to call.
+
+     (defn-client cell-at [evt]
+       (some-> (.closest (.-target evt) \"[data-col]\") .-dataset .-col))
+
+     [:div {:data-on:click (expr (let [col (cell-at evt)]
+                                   (action (open-column! col))))}]
+
+   The body compiles with Squint at macro-expansion time.  The Var throws
+   if called on the JVM."
+  [name & fn-tail]
+  (let [[doc fn-tail] (if (string? (first fn-tail)) [(first fn-tail) (rest fn-tail)] [nil fn-tail])
+        js-name       (client-fn/js-name (symbol (str *ns*) (str name)))
+        {:keys [js used-core-vars]} (client-fn/compile-fn (list* 'fn name fn-tail))]
+    `(do (client-fn/register! ~js-name ~js '~used-core-vars)
+         (def ~(vary-meta name assoc :hyper/client-fn js-name :doc doc)
+           (fn [& _#]
+             (throw (ex-info ~(str name " is a client function. Call it in an expression.")
+                             {:client-fn '~name})))))))
 
 (defn navigate
   "Create a navigation link using reitit named routes.

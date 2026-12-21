@@ -377,6 +377,26 @@
                                 (h/action (reset! sent* (str scope ":" q))))))}]
      [:span#sent @sent*]]))
 
+(h/defn-client e2e-double [n]
+  (* 2 n))
+
+(h/defn-client e2e-col-of [evt]
+  (.getAttribute (.-target evt) "data-col"))
+
+(defn- client-fn-get [_]
+  (let [inited*  (h/tab-cursor :client-fn-inited "no")
+        clicked* (h/tab-cursor :client-fn-clicked "none")]
+    [:div
+     [:h1 "Test Client Fn"]
+     [:div#init {:data-init (h/expr (let [n (e2e-double 21)]
+                                      (h/action (reset! inited* (str n)))))}]
+     [:button#col {:data-col "b"
+                   :data-on:click (h/expr (let [col (e2e-col-of evt)]
+                                            (h/action (reset! clicked* col))))}
+      "col"]
+     [:span#inited @inited*]
+     [:span#clicked @clicked*]]))
+
 (defn- action-retry-get [_]
   (let [clicks* (h/tab-cursor :clicks [])]
     [:div
@@ -522,6 +542,10 @@
     {:name  :expr-locals
      :title "Expr Locals"
      :get   #'expr-locals-get}]
+   ["/client-fn"
+    {:name  :client-fn
+     :title "Client Fn"
+     :get   #'client-fn-get}]
    ["/action-retry"
     {:name  :action-retry
      :title "Action Retry"
@@ -2033,6 +2057,29 @@
               "the upload names its tab and the render it was made on"))
         (finally
           (close-browser! browser-info))))))
+
+(deftest ^:e2e client-fn-test
+  (let [browser-info (launch-browser)
+        ctx          (new-context browser-info)
+        page         (new-page ctx)
+        errors       (atom [])]
+    (try
+      (.onConsoleMessage page (reify java.util.function.Consumer
+                                (accept [_ msg]
+                                  (let [msg ^com.microsoft.playwright.ConsoleMessage msg]
+                                    (when (= "error" (.type msg))
+                                      (swap! errors conj (.text msg)))))))
+      (w/with-page page
+        (w/navigate (str base-url "/client-fn"))
+        (wait-for-sse)
+        (testing "data-init calls a client function on page load"
+          (is (wait-for-text "#inited" "42")))
+        (testing "a click sends the client function result as a browser local"
+          (w/click "#col")
+          (is (wait-for-text "#clicked" "b")))
+        (is (empty? @errors) (str "console errors: " @errors)))
+      (finally
+        (close-browser! browser-info)))))
 
 (deftest ^:e2e data-init-action-test
   (testing "an action in the initial HTML's data-init runs on page load"

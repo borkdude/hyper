@@ -249,6 +249,15 @@
        (when-let [v (try (resolve sym) (catch Exception _ nil))]
          (boolean (:hyper/datastar-expr (meta v))))))
 
+(defn- client-fn-ref
+  "Returns js/hyper_fns.<name> if sym resolves to a Var marked
+   :hyper/client-fn, or nil otherwise."
+  [sym]
+  (when (symbol? sym)
+    (when-let [v (try (resolve sym) (catch Exception _ nil))]
+      (when-let [js-name (:hyper/client-fn (meta v))]
+        (symbol "js" (str "hyper_fns." js-name))))))
+
 (defn- form-symbols
   "Returns the distinct simple symbols in form."
   [form]
@@ -339,6 +348,10 @@
                 (when *action-locals*
                   (swap! *action-locals* assoc (name ph) {:body body}))
                 (list 'expr/action-locals ph (form-symbols body) (form-symbols opts)))
+
+              ;; a call of a client function -> hyper_fns.<name>(...)
+              (and (seq? node) (not (clj? (first node))) (client-fn-ref (first node)))
+              (cons (client-fn-ref (first node)) (map xf (rest node)))
 
               ;; calls: keep the head symbol (or @action head) client-side,
               ;; transform arguments
